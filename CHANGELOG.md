@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `scripts\Install-TwsLoginTask.ps1` registers a scheduled task that starts TWS and logs it in (paper or live, at
+  a time and/or at logon), always as the current user with *Run only when user is logged on*. A task set to *Run
+  whether user is logged on or not* never sees TWS's Login window and times out after 5 minutes. The task runs
+  `scripts\Start-TwsLogin.ps1`, which logs each run to a file and refuses to start on a non-interactive desktop.
+  It works beside TWS instances started by hand: it starts nothing while a TWS of its mode is running (paper is
+  told by the main window's "Simulated Trading"), so it never logs an account in twice. Both scripts ship with the
+  release.
+- Only processes named `tws` or `tws` plus digits count as TWS. `tws-login-win` itself used to match, and was
+  logged as an unsigned TWS on every look.
+
 ## 0.1.0 (2026-11-05)
 
 First public version, extracted from a private automation repository.

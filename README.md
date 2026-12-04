@@ -206,6 +206,43 @@ tws-login-win login paper --mode paper --pid $tws.Id
 Start the next TWS only once the previous one has finished logging in: with two Login windows showing and no
 `--pid`, `login` stops without sending anything, as which one to log in would be a guess.
 
+### Running it from Task Scheduler
+
+TWS shows its Login window on a desktop, and the tool can only log in a window it can see. So a scheduled task must
+run **as the Windows user who uses TWS, with "Run only when user is logged on"**. A task set to *Run whether user is
+logged on or not* runs on a hidden desktop: TWS never shows a Login window there, and `login` waits its full 300 s
+and stops with `no ready TWS Login form`. A locked screen is fine.
+
+`Install-TwsLoginTask.ps1` (in [scripts](scripts), and with each release) registers such a task for you, after
+checking that TWS, the tool, the Java Access Bridge and the credentials are in place:
+
+```powershell
+.\Install-TwsLoginTask.ps1 -Mode paper -TwsDir C:\Jts\1051 -At 08:00 -AtLogOn
+```
+
+| Parameter | Default | |
+|---|---|---|
+| `-Mode` | (required) | `paper` or `live` |
+| `-TwsDir` | `C:\Jts\1051` | the TWS install folder, with `tws.exe` or `tws1.exe` |
+| `-Credentials` | `-Mode` | `paper`, `live`, `op://vault/item` or an ini file path |
+| `-At`, `-DaysOfWeek` | none, Monday to Friday | start at this time on these days |
+| `-AtLogOn` | off | also start one minute after you log on |
+| `-ToolPath` | beside the script, else `PATH` | `tws-login-win.exe` |
+| `-TaskName` | `<mode> login` | under the `\tws-login-win\` folder in Task Scheduler |
+| `-LogPath` | `%LOCALAPPDATA%\tws-login-win\<mode>.log` | every run's output, `ABORT` lines included |
+| `-Force` | off | replace an existing task of that name |
+
+The task runs `Start-TwsLogin.ps1`, which must stay beside the installer. That script starts TWS, runs
+`login <credentials> --mode <mode> --pid <that TWS>`, and appends everything to the log.
+
+It works beside TWS instances you start by hand. A run does nothing while a TWS of its mode is running, whether the
+task or you started it: logging the same account in twice would disconnect the first session. It tells a
+logged-in TWS's mode by its main window, which says "Simulated Trading" for paper. A TWS still at its Login window
+could become either mode, so the run waits up to 2 minutes for it to log in, then gives up. TWS of the other mode
+are left alone, and the task starts its own beside them. Try the task with `Start-ScheduledTask -TaskPath
+'\tws-login-win\' -TaskName 'paper login'`, and check the log afterwards. An unattended 1Password login needs
+1Password unlocked, or `OP_SERVICE_ACCOUNT_TOKEN` (see [Environment variables](#environment-variables)).
+
 ## What it does, and what it never does
 
 **On the Login form** it presses the tab for the mode and confirms it is selected (with the SIMULATED TRADING banner

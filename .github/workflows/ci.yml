@@ -27,6 +27,8 @@ jobs:
           path: |
             artifacts/tws-login-win.exe
             artifacts/tws-login-win-net10.exe
+            artifacts/Install-TwsLoginTask.ps1
+            artifacts/Start-TwsLogin.ps1
             artifacts/SHA256SUMS
 
   secrets:

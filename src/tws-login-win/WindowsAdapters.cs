@@ -8,7 +8,7 @@ sealed class Win32Desktop : IDesktop
     public IReadOnlyList<TopLevelWindow> TwsWindows()
     {
         var processIds = Process.GetProcesses()
-            .Where(p => p.ProcessName.StartsWith("tws", StringComparison.OrdinalIgnoreCase))
+            .Where(p => IsTwsProcessName(p.ProcessName))
             .Select(p => (uint)p.Id)
             .ToHashSet();
         var windows = new List<TopLevelWindow>();
@@ -21,6 +21,13 @@ sealed class Win32Desktop : IDesktop
         }, IntPtr.Zero);
         return windows;
     }
+
+    /// <summary>
+    /// tws, tws1 and the like: "tws" and then only digits, any case. Not tws-login-win, which used to match "tws*"
+    /// and was then reported as an unsigned TWS on every look.
+    /// </summary>
+    public static bool IsTwsProcessName(string name) =>
+        name.StartsWith("tws", StringComparison.OrdinalIgnoreCase) && name.Skip(3).All(char.IsAsciiDigit);
 }
 
 /// <summary>Whether one TWS process has exited, for <see cref="OneTwsProcess"/>.</summary>

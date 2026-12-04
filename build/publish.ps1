@@ -6,7 +6,9 @@
     Output in artifacts\:
       tws-login-win.exe        self-contained (about 37 MB): runs on any Windows x64, no .NET needed
       tws-login-win-net10.exe  framework-dependent (a few hundred KB): needs the .NET 10 runtime (x64)
-      SHA256SUMS               both hashes, sha256sum format
+      Install-TwsLoginTask.ps1 the scheduled-task installer, copied from scripts\
+      Start-TwsLogin.ps1       what that task runs, copied from scripts\
+      SHA256SUMS               the hashes of all four, sha256sum format
     The same steps run in .github\workflows.
 #>
 [CmdletBinding()]
@@ -20,13 +22,14 @@ $publish = Join-Path $artifacts 'publish'
 $project = Join-Path $root 'src/tws-login-win/tws-login-win.csproj'
 $exe = Join-Path $artifacts 'tws-login-win.exe'
 $net10 = Join-Path $artifacts 'tws-login-win-net10.exe'
+$scripts = 'Install-TwsLoginTask.ps1', 'Start-TwsLogin.ps1' | ForEach-Object { Join-Path $artifacts $_ }
 
 if (-not $SkipTests) {
     dotnet test (Join-Path $root 'tws-login-win.sln') -c Release
     if ($LASTEXITCODE) { throw "tests failed ($LASTEXITCODE)" }
 }
 
-Remove-Item $publish, $exe, $net10 -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (@($publish, $exe, $net10) + $scripts) -Recurse -Force -ErrorAction SilentlyContinue
 
 dotnet publish $project -c Release -o (Join-Path $publish 'self-contained')
 if ($LASTEXITCODE) { throw "self-contained publish failed ($LASTEXITCODE)" }
@@ -36,7 +39,9 @@ dotnet publish $project -c Release -o (Join-Path $publish 'net10') -p:SelfContai
 if ($LASTEXITCODE) { throw "framework-dependent publish failed ($LASTEXITCODE)" }
 Copy-Item (Join-Path $publish 'net10/tws-login-win.exe') $net10
 
-$sums = foreach ($file in $exe, $net10) {
+foreach ($script in $scripts) { Copy-Item (Join-Path $root "scripts/$(Split-Path $script -Leaf)") $script }
+
+$sums = foreach ($file in @($exe, $net10) + $scripts) {
     "$((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $file -Leaf)"
 }
 [IO.File]::WriteAllText((Join-Path $artifacts 'SHA256SUMS'), ($sums -join "`n") + "`n")
