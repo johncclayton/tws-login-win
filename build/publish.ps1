@@ -7,8 +7,7 @@
       tws-login-win.exe        self-contained (about 37 MB): runs on any Windows x64, no .NET needed
       tws-login-win-net10.exe  framework-dependent (a few hundred KB): needs the .NET 10 runtime (x64)
       Install-TwsLoginTask.ps1 the scheduled-task installer, copied from scripts\
-      Start-TwsLogin.ps1       what that task runs, copied from scripts\
-      SHA256SUMS               the hashes of all four, sha256sum format
+      SHA256SUMS               the hashes of all three, sha256sum format
     The same steps run in .github\workflows.
 #>
 [CmdletBinding()]
@@ -22,7 +21,7 @@ $publish = Join-Path $artifacts 'publish'
 $project = Join-Path $root 'src/tws-login-win/tws-login-win.csproj'
 $exe = Join-Path $artifacts 'tws-login-win.exe'
 $net10 = Join-Path $artifacts 'tws-login-win-net10.exe'
-$scripts = 'Install-TwsLoginTask.ps1', 'Start-TwsLogin.ps1' | ForEach-Object { Join-Path $artifacts $_ }
+$scripts = 'Install-TwsLoginTask.ps1' | ForEach-Object { Join-Path $artifacts $_ }
 
 if (-not $SkipTests) {
     dotnet test (Join-Path $root 'tws-login-win.sln') -c Release

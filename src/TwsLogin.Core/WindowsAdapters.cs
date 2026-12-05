@@ -62,18 +62,23 @@ sealed class MessagePumpingClock : IClock
 }
 
 /// <summary>
-/// Time-stamped lines on <paramref name="output"/>. Once a login's user name is known it is replaced by
-/// <c>[user]</c> in every line, wherever TWS might show it (a window title, a dialog).
+/// Time-stamped lines on <paramref name="output"/>, and on <paramref name="file"/> too when given (<c>--log</c>). Once a
+/// login's user name is known it is replaced by <c>[user]</c> in every line, wherever TWS might show it (a window
+/// title, a dialog).
 /// </summary>
-sealed class ConsoleLog(TextWriter output) : ILog
+sealed class ConsoleLog(TextWriter output, TextWriter? file = null) : ILog
 {
     string? _user;
 
     /// <summary>From now on, <paramref name="user"/> never appears in a line (ignoring case).</summary>
     public void RedactUser(string user) => _user = user.Length >= 3 ? user : null;
 
-    public void Info(string message) =>
-        output.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {Redacted(message, _user)}");
+    public void Info(string message)
+    {
+        var line = Redacted(message, _user);
+        output.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {line}");
+        file?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {line}");
+    }
 
     public static string Redacted(string message, string? user) =>
         user is null ? message : message.Replace(user, "[user]", StringComparison.OrdinalIgnoreCase);

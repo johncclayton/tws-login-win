@@ -68,6 +68,41 @@ public static class CredentialSources
             : new IniCredentialSource(spec);
     }
 
+    /// <summary>
+    /// Why <paramref name="spec"/> cannot give credentials for <paramref name="mode"/>, judged as <see cref="FromSpec"/>
+    /// reads it but without loading anything; null when it looks usable. An ini file must be a full path (a scheduled
+    /// task starts in System32). The mode of an ini file or a 1Password item is only known once loaded.
+    /// </summary>
+    public static string? Problem(string spec, TradingMode mode, Func<string, string?> environment, Func<string, bool> fileExists) =>
+        Problem(spec, mode, environment, fileExists, $"'{spec}'");
+
+    /// <param name="what">How the spec is named in a problem: itself, or the variable holding it.</param>
+    static string? Problem(string spec, TradingMode mode, Func<string, string?> environment, Func<string, bool> fileExists, string what)
+    {
+        if (spec.Equals("live", StringComparison.OrdinalIgnoreCase) || spec.Equals("paper", StringComparison.OrdinalIgnoreCase))
+        {
+            var named = TwsCredentials.ParseMode(spec, "mode");
+            if (named != mode)
+                return $"the credentials '{spec.ToLowerInvariant()}' are for {named.ToString().ToLowerInvariant()} trading, but the mode is {mode.ToString().ToLowerInvariant()}.";
+            var variable = $"TWS_LOGIN_{spec.ToUpperInvariant()}_1PASSWORD_ITEM";
+            var item = environment(variable)?.Trim();
+            return string.IsNullOrEmpty(item)
+                ? $"{variable} is not set; set it to the op://vault/item for {spec.ToLowerInvariant()} logins."
+                : Problem(item, mode, environment, fileExists, $"{variable}'s value '{item}'");
+        }
+        if (spec.StartsWith("op://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OnePasswordCredentialSource.Parts(spec) is null)
+                return $"{what} is not a 1Password item reference of the form op://vault/item.";
+            return OpCli.Find(environment("PATH"), fileExists) is null
+                ? "the 1Password CLI 'op.exe' is not in any fully qualified folder on PATH: install it, or add its folder to PATH."
+                : null;
+        }
+        if (!Path.IsPathFullyQualified(spec))
+            return $"{what} is not live, paper, op://vault/item or the full path of an ini file.";
+        return fileExists(spec) ? null : $"the ini file {what} does not exist.";
+    }
+
     /// <summary><paramref name="source"/>, whose credentials must be for <paramref name="mode"/> or the load aborts.</summary>
     public static ICredentialSource ForMode(ICredentialSource source, TradingMode mode) => new ModeChecked(source, mode);
 

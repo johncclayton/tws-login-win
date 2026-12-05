@@ -217,11 +217,12 @@ public sealed class ProcessImagesTests : IDisposable
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
         })!;
         _started.Add(process);
-        // Its modules are listed only once it has started up.
+        // Its modules are listed, and its image mapped, only once it has started up: until then Find gives null or an
+        // image with a Problem.
         for (var i = 0; i < 100; i++)
         {
             using var image = new Win32ProcessImages().Find(process.Id);
-            if (image is not null)
+            if (image is { Problem: null })
                 break;
             Thread.Sleep(50);
         }

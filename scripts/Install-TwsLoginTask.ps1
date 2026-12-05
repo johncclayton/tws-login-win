@@ -3,31 +3,32 @@
     Registers a scheduled task that starts TWS and logs it in, as the current Windows user and only while that user
     is logged on.
 .DESCRIPTION
-    The task runs Start-TwsLogin.ps1 (which must sit beside this script) on the triggers given: -At on -DaysOfWeek,
-    and/or -AtLogOn (one minute after this user logs on).
-
-    The task works beside TWS instances you start by hand. Before starting TWS, a run sorts every running TWS by
-    mode: started by this task for paper or live (it remembers which), or else logged in, where TWS's main window
-    says "Simulated Trading" for paper and not for live. Then:
-      - a TWS of the task's mode is running (yours or the task's): it does nothing, logs why, and exits 0. Logging
-        the same account in twice would answer TWS's "Existing session detected" with Continue Login, disconnecting
-        the session already there;
-      - only TWS of the other mode are running: it starts its own TWS beside them;
-      - a TWS is running whose mode cannot be known yet, because it is starting, restarting or at its Login window:
-        it waits up to 2 minutes for that TWS to log in, then gives up (exit 1) rather than guess.
+    The task runs "tws-login-win.exe start" on the triggers given: -At on -DaysOfWeek, and/or -AtLogOn (one minute
+    after this user logs on). The task holds no logic of its own; tws-login-win decides what each run does:
+      - the account's API port (-Port) answers: the account is logged in already, by this task or by hand, so the
+        run does nothing. Logging the same account in twice would answer TWS's "Existing session detected" with
+        Continue Login, disconnecting the session already there;
+      - a TWS of this mode is logged in but its port is silent (API socket off, or another port): the run refuses
+        rather than log the account in a second time;
+      - one TWS Login window is showing (you started TWS and left it at the Login window): the run logs that one in;
+      - no Login window: the run starts TWS from -TwsDir, as its own shortcut does, and logs it in;
+      - another start for the same port is under way (the overlay, or this task's other trigger): the run waits for it.
+    So the task works beside TWS instances you start by hand, and beside TWS of the other mode.
 
     The task is always set to "Run only when user is logged on", as you. TWS shows its Login window on your desktop,
     and tws-login-win can only log in a window it can see. A task set to "Run whether user is logged on or not" runs
-    on a hidden desktop instead, where the login waits five minutes for a window that never shows. A locked screen
+    on a hidden desktop instead, where nothing can be logged in (tws-login-win now says so at once). A locked screen
     is fine: the login sends no keystrokes or clicks.
 
-    Before registering, this checks what a run needs: TWS in -TwsDir, tws-login-win.exe, the Java Access Bridge
-    enabled for you, and the credentials (the 1Password item variable, or the ini file).
+    Before registering, this runs "tws-login-win check" with the environment the task will have, and stops with
+    every problem it reports: not on your desktop, the Java Access Bridge not enabled for you, no TWS in -TwsDir,
+    the credentials (the 1Password item variable, op on PATH, the ini file).
 
-    Each run appends to -LogPath. Look there first when a run did not log in.
+    Each run appends to -LogPath. Its last line says how the run ended; look there first.
 
     Run it as the Windows user who uses TWS, from a normal (not "Run as administrator") PowerShell: the task is
-    registered for whoever runs this script. Windows PowerShell 5.1 and PowerShell 7 both work.
+    registered for whoever runs this script. Windows PowerShell 5.1 and PowerShell 7 both work. Windows 10 1809 or
+    later (the task runs the tool through conhost.exe --headless, so no window shows).
 
     For all of this, including the examples: Get-Help .\Install-TwsLoginTask.ps1 -Full
 
@@ -36,12 +37,12 @@
     sending anything if the credentials turn out to be for the other mode. Required.
 
 .PARAMETER TwsDir
-    The TWS install folder: the one holding tws.exe or tws1.exe (tws.exe is used if both are there). Each TWS version
-    installs into its own folder, so after a TWS upgrade, reinstall the task with the new folder and -Force.
-    Default: C:\Jts\1051.
+    TWS's version folder: the one holding tws1.exe or tws.exe (tws1.exe is used if both are there). TWS is started
+    from it as its desktop shortcut does, with its settings kept in that folder. Each TWS version installs into its
+    own folder, so after a TWS upgrade, reinstall the task with the new folder and -Force. Default: C:\Jts\1051.
 
 .PARAMETER Credentials
-    Where the user name and password come from, exactly as tws-login-win login takes them:
+    Where the user name and password come from, as tws-login-win takes them:
       paper            the 1Password item named in the TWS_LOGIN_PAPER_1PASSWORD_ITEM environment variable
       live             the 1Password item named in the TWS_LOGIN_LIVE_1PASSWORD_ITEM environment variable
       op://vault/item  that 1Password item (vault and item by name or by ID)
@@ -50,9 +51,19 @@
     in the current window, because the task does not see this window's variables. A relative ini path is made
     absolute. Default: the value of -Mode.
 
+.PARAMETER Port
+    The account's API port, as set in TWS (File > Global Configuration > API > Settings, "Socket port"). A port that
+    answers is how a run knows the account is logged in already, so it must be this account's, and "Enable ActiveX
+    and Socket Clients" must be ticked there. Default: TWS's own, 7497 for paper and 7496 for live.
+
+.PARAMETER WaitApi
+    After logging in, wait up to this many seconds for the API port to answer, so the log says whether programs can
+    connect. Without it, a run ends once TWS's main window shows.
+
 .PARAMETER ToolPath
     tws-login-win.exe to run. Default: the one beside this script (as in a release download), otherwise the first on
     PATH. Use the self-contained tws-login-win.exe, or tws-login-win-net10.exe if the .NET 10 runtime is installed.
+    The task runs it from where it is: after moving it, reinstall with -Force.
 
 .PARAMETER At
     Time of day to start TWS, e.g. 08:00 or 17:45, in this PC's local time zone. Only the time is used. Repeats on
@@ -63,8 +74,8 @@
     separated by commas. Default: Monday to Friday. Ignored without -At.
 
 .PARAMETER AtLogOn
-    Also start TWS one minute after you log on to Windows. A run does nothing while a TWS of this mode is running,
-    so -At and -AtLogOn together never start two copies.
+    Also start TWS one minute after you log on to Windows. A run does nothing while the account is logged in, so -At
+    and -AtLogOn together never start two copies.
 
 .PARAMETER WakeToRun
     Wake the PC from sleep for the -At start. Without it, a PC asleep at that time runs the task when it next wakes
@@ -73,11 +84,11 @@
 
 .PARAMETER TaskName
     The task's name, inside the \tws-login-win\ folder of Task Scheduler. Default: "paper login" or "live login".
-    Give each task a different name to have more than one per mode, e.g. two TWS versions.
+    Give each task a different name to have more than one per mode, e.g. two accounts.
 
 .PARAMETER LogPath
-    The file each run appends to: when TWS started, every line tws-login-win wrote, and its exit code. Over 1 MB it
-    is renamed to <name>.old and a new one is begun. Default: %LOCALAPPDATA%\tws-login-win\<mode>.log.
+    The file each run appends to: every line tws-login-win wrote, with the date, ending with how the run ended. Over
+    1 MB it is renamed to <name>.old and a new one is begun. Default: %LOCALAPPDATA%\tws-login-win\<mode>.log.
 
 .PARAMETER Force
     Replace an existing task of the same name. Use it to change any setting: run this script again with every
@@ -90,7 +101,8 @@
     .\Install-TwsLoginTask.ps1 -Mode paper -At 08:00
 
     The smallest useful setup: on weekdays at 08:00, start C:\Jts\1051's TWS and log the paper account in from the
-    1Password item named in TWS_LOGIN_PAPER_1PASSWORD_ITEM.
+    1Password item named in TWS_LOGIN_PAPER_1PASSWORD_ITEM. Nothing happens on a day the paper account is already
+    logged in.
 
 .EXAMPLE
     .\Install-TwsLoginTask.ps1 -Mode paper -TwsDir C:\Jts\1051 -At 08:00 -AtLogOn
@@ -120,18 +132,23 @@
     file to your user (docs\security-model.md, "Ini files").
 
 .EXAMPLE
-    .\Install-TwsLoginTask.ps1 -Mode paper -Credentials 'op://Brokerage/TWS Paper 2' -TaskName 'paper login (second account)' -LogPath "$env:LOCALAPPDATA\tws-login-win\paper2.log" -At 08:10
+    .\Install-TwsLoginTask.ps1 -Mode paper -Credentials 'op://Brokerage/TWS Paper 2' -Port 7498 -TaskName 'paper login (second account)' -LogPath "$env:LOCALAPPDATA\tws-login-win\paper2.log" -At 08:10
 
-    A second paper account from a named 1Password item, as its own task with its own log. It cannot run beside the
-    first paper account: a run does nothing while any paper TWS is running, so use it at times when the first is
-    closed.
+    A second paper account from a named 1Password item, as its own task with its own log. Set that account's API
+    port to 7498 in its TWS first: the port is how each run tells the accounts apart, so both can run side by side.
 
 .EXAMPLE
     .\Install-TwsLoginTask.ps1 -Mode paper -At 08:00
-    .\Install-TwsLoginTask.ps1 -Mode live  -At 08:05
+    .\Install-TwsLoginTask.ps1 -Mode live  -At 08:00
 
-    Paper and live side by side: two tasks, two TWS processes, two logs (paper.log and live.log). Each login is tied
-    to its own TWS, so the times may be the same; a few minutes apart just keeps them easier to follow.
+    Paper and live side by side: two tasks, two TWS processes, two logs (paper.log and live.log). The same time is
+    fine: two starts never take the same Login window.
+
+.EXAMPLE
+    .\Install-TwsLoginTask.ps1 -Mode live -At 07:30 -WaitApi 120
+
+    Also wait, after the login, until the API port answers (up to two minutes), so the log's last line says whether
+    programs can connect: "its API answers on port 7496", or an "api-silent" ABORT naming the setting to check.
 
 .EXAMPLE
     .\Install-TwsLoginTask.ps1 -Mode paper -At 06:45 -DaysOfWeek Monday,Wednesday,Friday
@@ -155,14 +172,15 @@
     Get-Content "$env:LOCALAPPDATA\tws-login-win\paper.log" -Tail 20 -Wait
 
     Runs the task now, exactly as at 08:00, and follows its log (Ctrl+C to stop following). A good test right after
-    installing. Close that mode's TWS first, or the run finds it running and does nothing (it logs that). TWS of
-    the other mode can stay open.
+    installing. With the paper account logged in already, the log says so and nothing is started.
 
 .EXAMPLE
-    Get-ScheduledTask -TaskPath '\tws-login-win\' | Get-ScheduledTaskInfo | Format-Table TaskName, LastRunTime, LastTaskResult, NextRunTime
+    Get-ScheduledTask -TaskPath '\tws-login-win\' | Get-ScheduledTaskInfo | Format-Table TaskName, LastRunTime, NextRunTime
+    Get-Content "$env:LOCALAPPDATA\tws-login-win\paper.log" -Tail 1
 
-    When each task last ran, with what exit code (0 logged in or already running, 1 aborted: see the log), and when
-    it runs next.
+    When each task last ran and runs next, and how the paper task's last run ended. Task Scheduler's Last Run Result
+    is conhost's, always 0; the log's last line is the run's own result: a sentence for "logged in" or "logged in
+    already", "ABORT: <reason>" otherwise.
 
 .EXAMPLE
     (Get-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login').Principal | Format-List UserId, LogonType
@@ -173,28 +191,27 @@
 .EXAMPLE
     Unregister-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login' -Confirm:$false
 
-    Removes the task. Its log and %LOCALAPPDATA%\tws-login-win stay until you delete them.
+    Removes the task. Its log stays in %LOCALAPPDATA%\tws-login-win until you delete it.
 
 .NOTES
-    Before installing (the script checks each, and stops with the fix if one is missing):
+    Before installing (the script checks each through "tws-login-win check", and stops with the fix if one is
+    missing):
       - TWS installed, English user interface, in -TwsDir.
       - The Java Access Bridge on for your user: <TwsDir>\jre\bin\jabswitch -enable, then restart TWS.
-      - The credentials: the 1Password item variable set for your user, or the ini file present.
-      - tws-login-win login working when you run it by hand. Get that right first; the task adds nothing to it.
+      - The credentials: the 1Password item variable set for your user and op on PATH, or the ini file present.
+      - In TWS, for the account: API > Settings, "Enable ActiveX and Socket Clients" ticked, on -Port.
+      - tws-login-win start working when you run it by hand. Get that right first; the task adds nothing to it.
 
     If PowerShell refuses to run the script ("running scripts is disabled", or "not digitally signed" for a
     downloaded copy), either unblock the download once, after checking it against SHA256SUMS:
-        Unblock-File .\Install-TwsLoginTask.ps1, .\Start-TwsLogin.ps1
+        Unblock-File .\Install-TwsLoginTask.ps1
     or run it as:
         powershell -ExecutionPolicy Bypass -File .\Install-TwsLoginTask.ps1 -Mode paper -At 08:00
-    The task itself starts Start-TwsLogin.ps1 with -ExecutionPolicy Bypass, so it does not depend on this.
+    The task itself runs no script, so it does not depend on this.
 
-    What it creates:
-      - A task \tws-login-win\<TaskName> in Task Scheduler (taskschd.msc), running
-        powershell.exe -File Start-TwsLogin.ps1 ... from beside this script. Keep both scripts where they are: moving
-        or deleting them breaks the task; reinstall with -Force after a move.
-      - When it runs: -LogPath, and %LOCALAPPDATA%\tws-login-win\<mode>.tws, holding the process id and start time of
-        the TWS it started, so a later run can tell that TWS is still running.
+    What it creates: a task \tws-login-win\<TaskName> in Task Scheduler (taskschd.msc), running
+        conhost.exe --headless "<ToolPath>" start <Credentials> --mode <Mode> --tws-dir "<TwsDir>" --log "<LogPath>"
+    and, while a run is under way, a file in %LOCALAPPDATA%\tws-login-win\starts saying which TWS it is logging in.
 
     When it runs:
       - Logged on, screen unlocked or locked: runs. The Login window is filled in through the Java Access Bridge, with
@@ -204,28 +221,32 @@
       - On battery: runs.
       - A run is stopped after 20 minutes; a login takes at most about 8. TWS keeps running after the task ends.
 
-    Troubleshooting: the log's last lines say what happened.
-      - "ABORT: not on an interactive desktop": the task was changed to "Run whether user is logged on or not".
-        Reinstall with this script and -Force.
+    Troubleshooting: the log's last line says how the run ended.
+      - "... answers (...): the paper account is logged in already; nothing started.": as meant. Close that TWS if
+        the task should start one.
+      - "ABORT: ... not running on the logged-on user's desktop": the task was changed to "Run whether user is logged
+        on or not". Reinstall with this script and -Force.
+      - "ABORT: ... is logged in, but port ... does not answer": a TWS of this mode is logged in with its API socket
+        off, or on another port than -Port. Tick "Enable ActiveX and Socket Clients", or reinstall with its -Port.
+      - "ABORT: ... Login window shows a second-factor screen, not the Login form" or "... Login windows are showing":
+        a TWS was left part-way through a login. Finish or close it.
       - "ABORT: no ready TWS Login form within 300s": TWS did not show its Login window. Did TWS start? Is something
         else showing first, such as an update prompt?
       - "the Java Access Bridge is off": run jabswitch -enable as above and restart TWS.
       - "op item get ... failed", or a long wait before it: 1Password was locked. Use a service account token
         (OP_SERVICE_ACCOUNT_TOKEN) or keep 1Password unlocked.
-      - "a paper TWS is already running ...: nothing to do": a TWS of this mode is open, started by the task or by
-        you; the line says which, and how its mode was told. Close it if the task should start TWS.
-      - "ABORT: TWS pid ... did not log in within 2 minutes": a TWS sat at its Login window (or was still starting),
-        so its mode was unknown, and the task did not risk logging an account in twice. Log that TWS in, or close it.
-      - No log at all: the task did not start. In taskschd.msc, check the task's History tab and Last Run Result.
+      - No log at all: the task did not start. In taskschd.msc, check the task's History tab.
       - Any other "ABORT:" line: see the Troubleshooting table in the README.
 .LINK
-    https://github.com/johncclayton/tws-login-win#running-from-task-scheduler
+    https://github.com/johncclayton/tws-login-win#running-it-from-task-scheduler
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)] [ValidateSet('paper', 'live')] [string] $Mode,
     [string] $TwsDir = 'C:\Jts\1051',
     [string] $Credentials,
+    [ValidateRange(1, 65535)] [int] $Port,
+    [ValidateRange(1, 3600)] [int] $WaitApi,
     [string] $ToolPath,
     [datetime] $At,
     [DayOfWeek[]] $DaysOfWeek = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'),
@@ -238,21 +259,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $taskPath = '\tws-login-win\'
 
-function Get-FullPath([string] $Path) { (Resolve-Path -LiteralPath $Path).ProviderPath }
-
-# --- What a run needs: checked now rather than at 08:00 with nobody watching.
-
 if (-not $PSBoundParameters.ContainsKey('At') -and -not $AtLogOn) {
     throw 'Give at least one trigger: -At <time> and/or -AtLogOn.'
-}
-
-$runner = Join-Path $PSScriptRoot 'Start-TwsLogin.ps1'
-if (-not (Test-Path -LiteralPath $runner)) { throw "Start-TwsLogin.ps1 must sit beside this script: $runner not found." }
-
-if (-not (Test-Path -LiteralPath $TwsDir -PathType Container)) { throw "TWS folder $TwsDir not found." }
-$TwsDir = Get-FullPath $TwsDir
-if (-not ('tws.exe', 'tws1.exe' | Where-Object { Test-Path -LiteralPath (Join-Path $TwsDir $_) })) {
-    throw "Neither tws.exe nor tws1.exe in ${TwsDir}: give -TwsDir the TWS install folder, e.g. C:\Jts\1051."
 }
 
 if (-not $ToolPath) {
@@ -262,39 +270,69 @@ if (-not $ToolPath) {
     if (-not $ToolPath) { throw 'tws-login-win.exe is neither beside this script nor on PATH: give -ToolPath.' }
 }
 if (-not (Test-Path -LiteralPath $ToolPath -PathType Leaf)) { throw "-ToolPath $ToolPath not found." }
-$ToolPath = Get-FullPath $ToolPath
+$ToolPath = (Resolve-Path -LiteralPath $ToolPath).ProviderPath
 
-if (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.accessibility.properties'))) {
-    throw ("The Java Access Bridge is off for ${env:USERNAME}: run '$TwsDir\jre\bin\jabswitch -enable' once, " +
-        'then restart TWS if it is running.')
-}
-
+# Full paths, as the task starts in System32; the tool reports anything that is not there.
+if (Test-Path -LiteralPath $TwsDir -PathType Container) { $TwsDir = (Resolve-Path -LiteralPath $TwsDir).ProviderPath }
 if (-not $Credentials) { $Credentials = $Mode }
-$usesOnePassword = $true
-if ($Credentials -in 'paper', 'live') {
-    if ($Credentials -ne $Mode) { throw "-Credentials $Credentials does not match -Mode $Mode." }
-    $variable = "TWS_LOGIN_$($Mode.ToUpperInvariant())_1PASSWORD_ITEM"
-    if (-not ([Environment]::GetEnvironmentVariable($variable, 'User') -or
-              [Environment]::GetEnvironmentVariable($variable, 'Machine'))) {
-        throw ("$variable is not set for your user, so the task would not see it: " +
-            "[Environment]::SetEnvironmentVariable('$variable', 'op://<vault>/<item>', 'User')")
-    }
+if ($Credentials -notin 'paper', 'live' -and $Credentials -notlike 'op://*' -and (Test-Path -LiteralPath $Credentials -PathType Leaf)) {
+    $Credentials = (Resolve-Path -LiteralPath $Credentials).ProviderPath
 }
-elseif ($Credentials -notlike 'op://*') {
-    if (-not (Test-Path -LiteralPath $Credentials -PathType Leaf)) { throw "Ini file $Credentials not found." }
-    $Credentials = Get-FullPath $Credentials
-    $usesOnePassword = $false
+$LogPath = [IO.Path]::GetFullPath($LogPath)
+foreach ($value in $TwsDir, $ToolPath, $Credentials, $LogPath) {
+    if ($value.Contains('"')) { throw "Paths may not contain a double quote: $value" }
 }
-if ($usesOnePassword -and -not [Environment]::GetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', 'User')) {
+
+# The start's own options, shared by the check below and the task.
+$options = @('--mode', $Mode, '--tws-dir', $TwsDir)
+if ($PSBoundParameters.ContainsKey('Port')) { $options += '--port', $Port }
+
+# --- tws-login-win check, with the environment the task will have: environment variables as stored for this user and
+# the machine, not as changed in this window only.
+
+function Get-StoredVariable([string] $Name) {
+    $user = [Environment]::GetEnvironmentVariable($Name, 'User')
+    $machine = [Environment]::GetEnvironmentVariable($Name, 'Machine')
+    if ($Name -eq 'PATH') { return (@($machine, $user) | Where-Object { $_ }) -join ';' }
+    if ($null -ne $user) { $user } else { $machine }
+}
+
+$check = New-Object System.Diagnostics.ProcessStartInfo $ToolPath
+$check.UseShellExecute = $false
+$check.RedirectStandardOutput = $true
+$check.RedirectStandardError = $true
+$check.Arguments = (@('check', "`"$Credentials`"") + ($options | ForEach-Object { "`"$_`"" }) + '--json') -join ' '
+foreach ($name in @($check.EnvironmentVariables.Keys)) {
+    if ($name -eq 'PATH' -or $name -like 'TWS_LOGIN_*' -or $name -like 'OP_*') { $check.EnvironmentVariables.Remove($name) }
+}
+foreach ($name in @('PATH') + @(([Environment]::GetEnvironmentVariables('Machine').Keys + [Environment]::GetEnvironmentVariables('User').Keys) |
+        Where-Object { $_ -like 'TWS_LOGIN_*' -or $_ -like 'OP_*' } | Sort-Object -Unique)) {
+    $value = Get-StoredVariable $name
+    if ($value) { $check.EnvironmentVariables[$name] = [Environment]::ExpandEnvironmentVariables($value) }
+}
+$process = [Diagnostics.Process]::Start($check)
+$stderr = $process.StandardError.ReadToEndAsync()
+$stdout = $process.StandardOutput.ReadToEnd()
+$process.WaitForExit()
+$result = $null
+try { $result = $stdout | ConvertFrom-Json } catch { }
+if (-not $result -or $result.command -ne 'check') {
+    throw ("$ToolPath check gave no result (exit $($process.ExitCode)); it may be older than the start and check " +
+        "commands: use a tws-login-win newer than 0.1.0.`n$($stderr.Result)$stdout")
+}
+if ($result.outcome -ne 'ok') {
+    $problems = @($result.problems) -join "`n  - "
+    throw ("Not registered: tws-login-win check found what a run would stop on. Put these right, then run this " +
+        "again:`n  - $problems")
+}
+
+$usesOnePassword = $Credentials -in 'paper', 'live' -or $Credentials -like 'op://*'
+if ($usesOnePassword -and -not (Get-StoredVariable 'OP_SERVICE_ACCOUNT_TOKEN')) {
     Write-Warning ('OP_SERVICE_ACCOUNT_TOKEN is not set for your user: op will use your own 1Password sign-in, and if ' +
         '1Password is locked when the task runs, the login stops. See docs/security-model.md before adding a token.')
 }
 if ($Mode -eq 'live' -and -not $usesOnePassword) {
     Write-Warning 'A live login from an ini file needs someone to enter or approve the second factor when the task runs.'
-}
-
-foreach ($value in $TwsDir, $ToolPath, $Credentials, $LogPath, $runner) {
-    if ($value.Contains('"')) { throw "Paths may not contain a double quote: $value" }
 }
 
 $existing = Get-ScheduledTask -TaskPath $taskPath -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -303,17 +341,13 @@ if ($existing -and -not $Force) { throw "Task $taskPath$TaskName exists: pass -F
 # --- The task.
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$arguments = @(
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-    '-File', "`"$runner`"",
-    '-Mode', $Mode,
-    '-TwsDir', "`"$TwsDir`"",
-    '-ToolPath', "`"$ToolPath`"",
-    '-Credentials', "`"$Credentials`"",
-    '-LogPath', "`"$LogPath`""
-) -join ' '
-$action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $TwsDir
+# conhost --headless: the tool's console never shows (no console or Windows Terminal window during the login).
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$startOptions = $options
+if ($PSBoundParameters.ContainsKey('WaitApi')) { $startOptions += '--wait-api', $WaitApi }
+$arguments = (@('--headless', "`"$ToolPath`"", 'start', "`"$Credentials`"") +
+    ($startOptions | ForEach-Object { "`"$_`"" }) + @('--log', "`"$LogPath`"")) -join ' '
+$action = New-ScheduledTaskAction -Execute $conhost -Argument $arguments -WorkingDirectory (Split-Path $ToolPath)
 
 $triggers = @()
 if ($PSBoundParameters.ContainsKey('At')) {
@@ -333,7 +367,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -WakeToRun:$WakeToRun
 
-$description = "Starts TWS from $TwsDir and logs it in ($Mode) with tws-login-win. Log: $LogPath"
+$description = "Starts TWS from $TwsDir and logs it in ($Mode) with tws-login-win start. Log: $LogPath"
 
 if ($PSCmdlet.ShouldProcess("$taskPath$TaskName", "register for $user")) {
     Register-ScheduledTask -TaskPath $taskPath -TaskName $TaskName -Action $action -Trigger $triggers `
@@ -343,9 +377,11 @@ if ($PSCmdlet.ShouldProcess("$taskPath$TaskName", "register for $user")) {
     Write-Host "  TWS:         $TwsDir"
     Write-Host "  tool:        $ToolPath"
     Write-Host "  credentials: $Credentials (--mode $Mode)"
+    Write-Host "  API port:    $($result.port) (answering means logged in already: the run does nothing)"
     if ($PSBoundParameters.ContainsKey('At')) { Write-Host "  at:          $($At.ToString('HH:mm')) on $($DaysOfWeek -join ', ')" }
     if ($AtLogOn) { Write-Host '  at logon:    one minute after you log on' }
     if ($WakeToRun) { Write-Host '  wakes the PC from sleep for -At' }
+    if ($PSBoundParameters.ContainsKey('WaitApi')) { Write-Host "  waits up to ${WaitApi}s for the API port after logging in" }
     Write-Host "  log:         $LogPath"
     Write-Host ''
     Write-Host "Try it now:    Start-ScheduledTask -TaskPath '$taskPath' -TaskName '$TaskName'"

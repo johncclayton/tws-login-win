@@ -70,3 +70,17 @@ _Avoid_: OTP, TOTP, 2FA code, token
 **Code source**:
 Where the one-time code for a live login comes from, kept alongside the account's credentials. Without one, the user types the code themselves.
 _Avoid_: authenticator, OTP provider
+
+### Starting
+
+**API port**:
+The port a logged-in TWS opens for programs to connect to. TWS keeps it per account and opens it only once logged in, so a port that answers means its account is logged in on this PC.
+_Avoid_: socket, connection
+
+**Start**:
+Bringing one account's TWS up and logged in, whatever is running already: nothing when its API port answers, otherwise the one Login window showing or a newly started TWS, then the login.
+_Avoid_: launch, boot
+
+**Preflight**:
+What must hold before a start, checked without starting anything or reading a secret: the logged-on user's desktop, the Java Access Bridge, the TWS folder, credentials that can work.
+_Avoid_: validation, prerequisites check

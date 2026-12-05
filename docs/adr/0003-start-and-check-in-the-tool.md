@@ -54,7 +54,7 @@ The tool owns starting and checking TWS, and callers use its command line, never
   raises the number.
 - **`--log file`** appends the log to a file, for callers that do not capture output: Task Scheduler discards it.
 - **Starts coordinate across processes.** Paper and live may start at the same moment, from the overlay or two
-  tasks. A system-wide named mutex is held from step 3 until the chosen TWS is recorded as being logged in, and
+  tasks. A named mutex, per Windows session (a TWS's windows are only seen in its own), is held from step 3 until the chosen TWS is recorded as being logged in, and
   each start leaves a record (its port, its TWS pid, its own pid) until it ends. A start for the same port waits
   for it (step 3); a start for another port skips its TWS (step 5). A record whose own process is gone is ignored.
   This replaces the overlay's in-process list, which knew only the overlay's own starts: a scheduled task's TWS at

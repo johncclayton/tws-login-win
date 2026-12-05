@@ -168,8 +168,10 @@ ignored. The file holds the password in plain text: restrict it to your user (se
 ```
 tws-login-win <command> [options]
 
+  start <credentials> --tws-dir <folder> [--mode paper|live] [--port n] [--wait-api s] [--json] [--log file]
+  check <credentials> --tws-dir <folder> [--mode paper|live] [--port n] [--json]
   login <credentials> [login-wait-s] [logged-in-wait-s] [--mode paper|live] [--pid n [--existing]]
-  check-creds <credentials> [--mode paper|live]
+  check-creds <credentials> [--mode paper|live] [--json]
   inspect
   login-windows
   watch [seconds]
@@ -178,6 +180,8 @@ tws-login-win <command> [options]
 
 | Command | Does |
 |---|---|
+| `start` | brings one account's TWS up and logged in, beside anything else running: see [Starting TWS](#starting-tws). For launchers and scheduled tasks |
+| `check` | what `start` needs before it begins, every problem at once, reading no secret: this desktop is the logged-on user's, the Java Access Bridge is enabled for this user, `--tws-dir` holds `tws1.exe` or `tws.exe`, the credentials can work (the variable set, `op` on `PATH`, the ini file there) |
 | `login` | waits up to `login-wait-s` (default 300) for a Login window, logs it in, and waits up to `logged-in-wait-s` (default 180) after Log In for the main window |
 | `check-creds` | loads the credentials (and, for live, fetches a code) without touching TWS; prints lengths and mode only |
 | `inspect` | prints the Login window's controls once; fields that may hold typed text by length only |
@@ -186,35 +190,85 @@ tws-login-win <command> [options]
 
 | Option | Does |
 |---|---|
-| `--mode paper\|live` | aborts before sending anything unless the credentials are for this mode |
+| `--mode paper\|live` | aborts before sending anything unless the credentials are for this mode. `start` and `check` need it unless the credentials are `paper` or `live` |
+| `--tws-dir <folder>` | `start`, `check`: TWS's version folder, e.g. `C:\Jts\1051` |
+| `--port n` | `start`, `check`: the account's API port (default 7497 for paper, 7496 for live) |
+| `--wait-api s` | `start`: after the login, wait up to `s` seconds for the API port to answer |
+| `--json` | `start`, `check`, `check-creds`: stdout is one JSON result ([JSON results](#json-results)); the log goes to stderr |
+| `--log <file>` | also appends the log, dated, to this file; past 1 MB it becomes `<file>.old` and a new one is begun |
 | `--pid n` | only TWS process `n` counts, so another TWS's Login window is never taken; aborts within about a second once `n` exits |
 | `--existing` | with `--pid`: judges `n`'s Login window once instead of waiting; aborts unless it shows the Login form |
 | `--trust-unsigned` | also drives a TWS not signed by Interactive Brokers, and runs an `op` not signed by AgileBits. **Unsafe**: see [Security model](docs/security-model.md#which-tws-gets-the-credentials) |
 
-**Exit codes:** `0` done (`login-windows`: also with none listed), `1` aborted (the last line is
+**Exit codes:** `0` done (`login-windows`: also with none listed; `start`: also when the account was logged in
+already), `1` aborted (the last line is
 `ABORT: <reason>`), `2` usage error. With its output redirected, the tool writes UTF-8.
 
-### Running it from a launcher
+### Starting TWS
 
-To start TWS and log it in from a script, start TWS yourself and tie the login to that process:
+To start TWS and log it in from a script, a launcher or a scheduled task, let the tool do all of it:
+
+```powershell
+tws-login-win start paper --tws-dir C:\Jts\1051
+```
+
+`start` works beside TWS started by hand, TWS of the other mode, and other starts running at the same time (from
+other scripts, tasks or the overlay). In order:
+
+1. **Preflight**, as `check`: anything missing stops the start before anything is looked at.
+2. **The API port answers**: the account is logged in already (TWS keeps the API port per IBKR user, and opens it
+   only once logged in). Nothing is started; exit code 0.
+3. **Another start for the same port is under way**: it waits for that one to end.
+4. **A TWS of this mode is logged in, but the port is silent**: it stops (`api-silent`), as a second login of the
+   same account would disconnect the first. Tick *Enable ActiveX and Socket Clients* in that TWS's API settings, or
+   pass its `--port`.
+5. **Login windows**: none, so it starts TWS from `--tws-dir` as TWS's own shortcut does (`tws1.exe
+   -J-DjtsConfigDir=<folder>`); exactly one on the Login form, so it takes that one; one elsewhere (a second-factor
+   screen) or several, so it stops and says which.
+6. It **logs in**, tied to that TWS process as `login --pid` is.
+7. With `--wait-api`, it **waits for the API port**, so the result says whether programs can connect.
+
+So "already running" needs the account's API socket enabled, on `--port`.
+
+`login --pid` still works for scripts that start TWS themselves:
 
 ```powershell
 $tws = Start-Process C:\Jts\1051\tws1.exe -PassThru
 tws-login-win login paper --mode paper --pid $tws.Id
 ```
 
-Start the next TWS only once the previous one has finished logging in: with two Login windows showing and no
-`--pid`, `login` stops without sending anything, as which one to log in would be a guess.
+but it logs in whatever it is given, even an account that is logged in already.
+
+### JSON results
+
+With `--json`, `start`, `check` and `check-creds` write one JSON object to stdout, for launchers to read instead of
+the log. It never holds a secret:
+
+```json
+{"contract":1,"command":"start","outcome":"already-running","message":"port 7497 answers (tws1 (pid 13656)): the paper account is logged in already; nothing started.","mode":"paper","port":7497,"portOwner":"tws1 (pid 13656)"}
+```
+
+| Field | |
+|---|---|
+| `contract` | `1`. Fields are only ever added; a change that would break a reader raises it |
+| `command` | `start`, `check`, `check-creds`, or the command that failed before it had a result |
+| `outcome` | `start`: `already-running`, `logged-in`, `preflight-failed`, `start-in-progress`, `too-many-login-windows`, `not-on-login-form`, `tws-exited`, `api-silent`, `failed`. `check`: `ok`, `preflight-failed`. `check-creds`: `ok`. Any command: `failed`. Treat an outcome you do not know as a failure |
+| `message` | one sentence for people, as the log's last line |
+| `mode`, `port` | `start`, `check`: as resolved from the options |
+| `twsPid` | `start`: the TWS it started, took, or found logged in |
+| `portOwner` | `start`, `already-running`: the process listening on the port, as `name (pid n)` |
+| `problems` | `preflight-failed`: each problem, one sentence each |
+| `hasCode` | `check-creds`: whether the credentials come with a one-time code |
 
 ### Running it from Task Scheduler
 
 TWS shows its Login window on a desktop, and the tool can only log in a window it can see. So a scheduled task must
 run **as the Windows user who uses TWS, with "Run only when user is logged on"**. A task set to *Run whether user is
-logged on or not* runs on a hidden desktop: TWS never shows a Login window there, and `login` waits its full 300 s
-and stops with `no ready TWS Login form`. A locked screen is fine.
+logged on or not* runs on a hidden desktop: TWS never shows a Login window there. `start` and `check` say so at once;
+`login` waits its full 300 s and stops with `no ready TWS Login form`. A locked screen is fine.
 
 `Install-TwsLoginTask.ps1` (in [scripts](scripts), and with each release) registers such a task for you, after
-checking that TWS, the tool, the Java Access Bridge and the credentials are in place:
+running `tws-login-win check` with the environment the task will have:
 
 ```powershell
 .\Install-TwsLoginTask.ps1 -Mode paper -TwsDir C:\Jts\1051 -At 08:00 -AtLogOn
@@ -223,25 +277,23 @@ checking that TWS, the tool, the Java Access Bridge and the credentials are in p
 | Parameter | Default | |
 |---|---|---|
 | `-Mode` | (required) | `paper` or `live` |
-| `-TwsDir` | `C:\Jts\1051` | the TWS install folder, with `tws.exe` or `tws1.exe` |
+| `-TwsDir` | `C:\Jts\1051` | TWS's version folder, with `tws1.exe` or `tws.exe` |
 | `-Credentials` | `-Mode` | `paper`, `live`, `op://vault/item` or an ini file path |
+| `-Port` | 7497 paper, 7496 live | the account's API port: answering means logged in already |
+| `-WaitApi` | off | after logging in, wait up to this many seconds for the API port |
 | `-At`, `-DaysOfWeek` | none, Monday to Friday | start at this time on these days |
 | `-AtLogOn` | off | also start one minute after you log on |
 | `-ToolPath` | beside the script, else `PATH` | `tws-login-win.exe` |
 | `-TaskName` | `<mode> login` | under the `\tws-login-win\` folder in Task Scheduler |
-| `-LogPath` | `%LOCALAPPDATA%\tws-login-win\<mode>.log` | every run's output, `ABORT` lines included |
+| `-LogPath` | `%LOCALAPPDATA%\tws-login-win\<mode>.log` | every run's log; its last line says how the run ended |
 | `-Force` | off | replace an existing task of that name |
 
-The task runs `Start-TwsLogin.ps1`, which must stay beside the installer. That script starts TWS, runs
-`login <credentials> --mode <mode> --pid <that TWS>`, and appends everything to the log.
-
-It works beside TWS instances you start by hand. A run does nothing while a TWS of its mode is running, whether the
-task or you started it: logging the same account in twice would disconnect the first session. It tells a
-logged-in TWS's mode by its main window, which says "Simulated Trading" for paper. A TWS still at its Login window
-could become either mode, so the run waits up to 2 minutes for it to log in, then gives up. TWS of the other mode
-are left alone, and the task starts its own beside them. Try the task with `Start-ScheduledTask -TaskPath
-'\tws-login-win\' -TaskName 'paper login'`, and check the log afterwards. An unattended 1Password login needs
-1Password unlocked, or `OP_SERVICE_ACCOUNT_TOKEN` (see [Environment variables](#environment-variables)).
+The task runs `conhost.exe --headless tws-login-win.exe start <credentials> --mode <mode> --tws-dir <folder> --log
+<file>`: no script, and no window while it runs. So it works beside TWS you start by hand exactly as
+[`start`](#starting-tws) does. Task Scheduler's *Last Run Result* is conhost's, always 0: the log's last line is the
+run's own result. Try the task with `Start-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login'`, and
+check the log afterwards. An unattended 1Password login needs 1Password unlocked, or `OP_SERVICE_ACCOUNT_TOKEN` (see
+[Environment variables](#environment-variables)). `Get-Help .\Install-TwsLoginTask.ps1 -Full` has many examples.
 
 ## What it does, and what it never does
 
@@ -287,6 +339,9 @@ Every failure ends with `ABORT: <reason>`. The common ones:
 | `TWS refused the login: 'Login failed - incorrect security code'` | this PC's clock is off, or the stored secret is not the account's; compare the code 1Password shows with TWS's expectations by logging in by hand once |
 | `unrecognised dialog` | TWS showed something new; its text is in the message. Please [open an issue](CONTRIBUTING.md#reporting-a-problem) with the `watch` output |
 | `TWS Login windows show … log in one TWS at a time` | log one TWS in at a time, or pass `--pid` |
+| `not running on the logged-on user's desktop` | a scheduled task set to *Run whether user is logged on or not*: set it to *Run only when user is logged on* |
+| `is logged in, but port … does not answer` (`start`) | the account's TWS has its API socket off or on another port: tick *Enable ActiveX and Socket Clients*, or pass `--port` |
+| `Login window shows a second-factor screen, not the Login form` / `Login windows are showing` (`start`) | a TWS was left part-way through a login: finish or close it |
 
 To see exactly what TWS shows, run `tws-login-win watch` in one terminal and log in by hand: it prints each
 screen's controls with typed text shown by length only.

@@ -2,13 +2,22 @@
 
 ## Unreleased
 
-- `scripts\Install-TwsLoginTask.ps1` registers a scheduled task that starts TWS and logs it in (paper or live, at
-  a time and/or at logon), always as the current user with *Run only when user is logged on*. A task set to *Run
-  whether user is logged on or not* never sees TWS's Login window and times out after 5 minutes. The task runs
-  `scripts\Start-TwsLogin.ps1`, which logs each run to a file and refuses to start on a non-interactive desktop.
-  It works beside TWS instances started by hand: it starts nothing while a TWS of its mode is running (paper is
-  told by the main window's "Simulated Trading"), so it never logs an account in twice. Both scripts ship with the
-  release.
+- **`start`** brings one account's TWS up and logged in, beside TWS started by hand, TWS of the other mode and other
+  starts running at the same time. The account's API port answering means it is logged in already: nothing is
+  started. Otherwise it takes the one Login window showing, or starts TWS from `--tws-dir` as TWS's shortcut does,
+  and logs in. It refuses, rather than log an account in twice, when a TWS of the mode is logged in with its port
+  silent; starts for the same port wait for each other. See
+  [ADR 0003](docs/adr/0003-start-and-check-in-the-tool.md).
+- **`check`** reports, without starting anything or reading a secret, everything `start` would stop on: not the
+  logged-on user's desktop (a task set to *Run whether user is logged on or not*), the Java Access Bridge not
+  enabled, no `tws1.exe`/`tws.exe` in `--tws-dir`, credentials that cannot work (variable unset, no `op` on `PATH`,
+  no ini file).
+- **`--json`** on `start`, `check` and `check-creds`: stdout is one JSON result naming the outcome, for launchers
+  to read instead of log text. **`--log <file>`** appends the log, dated, to a file, rotated at 1 MB.
+- `scripts\Install-TwsLoginTask.ps1` registers a scheduled task that runs `start` (paper or live, at a time and/or
+  at logon), always as the current user with *Run only when user is logged on*, through `conhost --headless` so no
+  window shows. It checks the setup with `check`, using the environment the task will have. Ships with the release.
+- The code is now a library (`TwsLogin.Core`) with the command line over it; nothing changes for existing commands.
 - Only processes named `tws` or `tws` plus digits count as TWS. `tws-login-win` itself used to match, and was
   logged as an unsigned TWS on every look.
 

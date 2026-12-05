@@ -100,6 +100,12 @@
         }
       },
       "tws-login-win": {
+        "type": "Project",
+        "dependencies": {
+          "TwsLogin.Core": "[1.0.0, )"
+        }
+      },
+      "twslogin.core": {
         "type": "Project"
       }
     }
