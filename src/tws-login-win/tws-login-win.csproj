@@ -35,4 +35,8 @@
         <InternalsVisibleTo Include="tws-login-win.Tests" />
     </ItemGroup>
 
+    <ItemGroup>
+        <ProjectReference Include="..\TwsLogin.Core\TwsLogin.Core.csproj" />
+    </ItemGroup>
+
 </Project>

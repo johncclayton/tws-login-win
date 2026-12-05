@@ -220,5 +220,5 @@ public sealed class AfterLogInWatcher(TwsWindow login, TwsTools tools, TradingMo
         tools.Log.Info("paper warning dismissed");
     }
 
-    static bool IsMainWindow(TwsWindow w) => w.IsFrame && w.Title.Contains("Interactive Brokers", StringComparison.Ordinal);
+    static bool IsMainWindow(TwsWindow w) => MainWindow.Is(w);
 }

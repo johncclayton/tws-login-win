@@ -3,6 +3,11 @@ namespace tws_login_win;
 public interface ILog
 {
     void Info(string message);
+
+    /// <summary>From now on, <paramref name="user"/> never appears in a line; a log that keeps no lines ignores it.</summary>
+    void RedactUser(string user)
+    {
+    }
 }
 
 public interface IClock

@@ -63,10 +63,20 @@ public sealed class OnePasswordCredentialSource(string itemReference, IOnePasswo
 
     public string Description => $"1Password item {_item}";
 
+    /// <summary>The vault and item of <c>op://vault/item</c> (a trailing / allowed); null when it has another form.</summary>
+    public static string[]? Parts(string itemReference)
+    {
+        var item = itemReference.TrimEnd('/');
+        if (!item.StartsWith("op://", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var parts = item["op://".Length..].Split('/');
+        return parts.Length == 2 && parts.All(p => p.Length > 0) ? parts : null;
+    }
+
     public TwsCredentials Load()
     {
-        var parts = _item["op://".Length..].Split('/');
-        if (parts.Length != 2 || parts.Any(p => p.Length == 0))
+        var parts = Parts(_item);
+        if (parts is null)
             throw new LoginAbortedException($"'{_item}' is not a 1Password item reference of the form op://vault/item.");
         var item = cli.GetItem(parts[0], parts[1]);
         var credentials = new TwsCredentials(
@@ -137,12 +147,12 @@ sealed class OpCli(ISignatures signatures, bool requireSigned) : IOnePasswordCli
     public const string Publisher = "AgileBits";
 
     /// <summary>The first <c>op.exe</c> in a fully qualified PATH folder; null when there is none.</summary>
-    public static string? Find(string? path) =>
+    public static string? Find(string? path, Func<string, bool>? fileExists = null) =>
         (path ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(folder => folder.Trim('"'))
             .Where(Path.IsPathFullyQualified)
             .Select(folder => Path.Combine(folder, "op.exe"))
-            .FirstOrDefault(File.Exists);
+            .FirstOrDefault(fileExists ?? File.Exists);
 
     public static bool IsPublisher(Signature signature) =>
         signature.Valid && signature.Organization is { } org
