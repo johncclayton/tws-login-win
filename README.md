@@ -287,6 +287,7 @@ running `tws-login-win check` with the environment the task will have:
 | `-TaskName` | `<mode> login` | under the `\tws-login-win\` folder in Task Scheduler |
 | `-LogPath` | `%LOCALAPPDATA%\tws-login-win\<mode>.log` | every run's log; its last line says how the run ended |
 | `-Force` | off | replace an existing task of that name |
+| `-Remove` | off | remove the task (`-Mode` or `-TaskName`) instead; TWS and the logs are left alone |
 
 The task runs `conhost.exe --headless tws-login-win.exe start <credentials> --mode <mode> --tws-dir <folder> --log
 <file>`: no script, and no window while it runs. So it works beside TWS you start by hand exactly as
@@ -294,6 +295,9 @@ The task runs `conhost.exe --headless tws-login-win.exe start <credentials> --mo
 run's own result. Try the task with `Start-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login'`, and
 check the log afterwards. An unattended 1Password login needs 1Password unlocked, or `OP_SERVICE_ACCOUNT_TOKEN` (see
 [Environment variables](#environment-variables)). `Get-Help .\Install-TwsLoginTask.ps1 -Full` has many examples.
+
+To remove the task again: `.\Install-TwsLoginTask.ps1 -Remove -Mode paper`. The task is all the installer creates;
+only its logs in `%LOCALAPPDATA%	ws-login-win` stay behind.
 
 ## What it does, and what it never does
 

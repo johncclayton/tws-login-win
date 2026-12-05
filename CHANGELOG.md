@@ -16,7 +16,8 @@
   to read instead of log text. **`--log <file>`** appends the log, dated, to a file, rotated at 1 MB.
 - `scripts\Install-TwsLoginTask.ps1` registers a scheduled task that runs `start` (paper or live, at a time and/or
   at logon), always as the current user with *Run only when user is logged on*, through `conhost --headless` so no
-  window shows. It checks the setup with `check`, using the environment the task will have. Ships with the release.
+  window shows. It checks the setup with `check`, using the environment the task will have; `-Remove` takes a task away again.
+  Ships with the release.
 - The code is now a library (`TwsLogin.Core`) with the command line over it; nothing changes for existing commands.
 - Only processes named `tws` or `tws` plus digits count as TWS. `tws-login-win` itself used to match, and was
   logged as an unsigned TWS on every look.

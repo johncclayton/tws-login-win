@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Registers a scheduled task that starts TWS and logs it in, as the current Windows user and only while that user
-    is logged on.
+    is logged on. With -Remove, removes such a task again.
 .DESCRIPTION
     The task runs "tws-login-win.exe start" on the triggers given: -At on -DaysOfWeek, and/or -AtLogOn (one minute
     after this user logs on). The task holds no logic of its own; tws-login-win decides what each run does:
@@ -30,11 +30,14 @@
     registered for whoever runs this script. Windows PowerShell 5.1 and PowerShell 7 both work. Windows 10 1809 or
     later (the task runs the tool through conhost.exe --headless, so no window shows).
 
+    -Remove takes a task away again: .\Install-TwsLoginTask.ps1 -Remove -Mode paper
+
     For all of this, including the examples: Get-Help .\Install-TwsLoginTask.ps1 -Full
 
 .PARAMETER Mode
     paper or live: which kind of account the task logs in. Passed to tws-login-win as --mode, so a run stops before
-    sending anything if the credentials turn out to be for the other mode. Required.
+    sending anything if the credentials turn out to be for the other mode. Required, except with -Remove and
+    -TaskName.
 
 .PARAMETER TwsDir
     TWS's version folder: the one holding tws1.exe or tws.exe (tws1.exe is used if both are there). TWS is started
@@ -94,8 +97,17 @@
     Replace an existing task of the same name. Use it to change any setting: run this script again with every
     parameter as you want it now (settings are not merged with the old task).
 
+.PARAMETER Remove
+    Remove the task instead of registering one: the task named by -TaskName, or "<Mode> login" from -Mode. Nothing
+    else is checked or needed. Removes the \tws-login-win\ folder from Task Scheduler too once no task is left in it.
+    TWS is not touched: a TWS the task started keeps running, logged in. The log and %LOCALAPPDATA%\tws-login-win stay
+    (delete them by hand if you want them gone); with -Remove, -LogPath is ignored. A run under way at that moment is
+    left to finish. Removing a task that does not exist is an error. Only tasks of the user running this can be
+    removed; others need an administrator, in taskschd.msc.
+
 .PARAMETER WhatIf
-    Do every check and show the task that would be registered, but register nothing.
+    Do every check and show the task that would be registered, but register nothing. With -Remove: show what would
+    be removed, and remove nothing.
 
 .EXAMPLE
     .\Install-TwsLoginTask.ps1 -Mode paper -At 08:00
@@ -189,9 +201,24 @@
     "Run whether user is logged on or not" shows Password or S4U instead, and cannot log TWS in.
 
 .EXAMPLE
-    Unregister-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login' -Confirm:$false
+    .\Install-TwsLoginTask.ps1 -Remove -Mode paper
 
-    Removes the task. Its log stays in %LOCALAPPDATA%\tws-login-win until you delete it.
+    Removes the "paper login" task. TWS keeps running if it is, and the log stays in %LOCALAPPDATA%\tws-login-win.
+    To stop starting TWS for a while without losing the settings, disable the task instead:
+        Disable-ScheduledTask -TaskPath '\tws-login-win\' -TaskName 'paper login'
+    and Enable-ScheduledTask to turn it back on.
+
+.EXAMPLE
+    .\Install-TwsLoginTask.ps1 -Remove -TaskName 'paper login (second account)'
+
+    Removes a task registered with its own -TaskName. To see the names: Get-ScheduledTask -TaskPath '\tws-login-win\'
+
+.EXAMPLE
+    Get-ScheduledTask -TaskPath '\tws-login-win\' | ForEach-Object { .\Install-TwsLoginTask.ps1 -Remove -TaskName $_.TaskName }
+    Remove-Item "$env:LOCALAPPDATA\tws-login-win" -Recurse
+
+    Removes every tws-login-win task and all logs: a complete uninstall of the scheduling. (Close any TWS the tasks
+    started yourself, if you want them gone too.)
 
 .NOTES
     Before installing (the script checks each through "tws-login-win check", and stops with the fix if one is
@@ -212,6 +239,8 @@
     What it creates: a task \tws-login-win\<TaskName> in Task Scheduler (taskschd.msc), running
         conhost.exe --headless "<ToolPath>" start <Credentials> --mode <Mode> --tws-dir "<TwsDir>" --log "<LogPath>"
     and, while a run is under way, a file in %LOCALAPPDATA%\tws-login-win\starts saying which TWS it is logging in.
+    Nothing else: no service, no registry setting, no environment variable, no copy of the tool. -Remove takes the
+    task (and the empty folder) away; the logs are the only thing left behind.
 
     When it runs:
       - Logged on, screen unlocked or locked: runs. The Login window is filled in through the Java Access Bridge, with
@@ -240,9 +269,12 @@
 .LINK
     https://github.com/johncclayton/tws-login-win#running-it-from-task-scheduler
 #>
-[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Install')]
 param(
-    [Parameter(Mandatory)] [ValidateSet('paper', 'live')] [string] $Mode,
+    [Parameter(Mandatory, ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Remove')]
+    [ValidateSet('paper', 'live')] [string] $Mode,
+    [Parameter(Mandatory, ParameterSetName = 'Remove')] [switch] $Remove,
     [string] $TwsDir = 'C:\Jts\1051',
     [string] $Credentials,
     [ValidateRange(1, 65535)] [int] $Port,
@@ -258,6 +290,33 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $taskPath = '\tws-login-win\'
+
+if ($Remove) {
+    if (-not $Mode -and -not $PSBoundParameters.ContainsKey('TaskName')) {
+        throw 'Say which task to remove: -Mode paper, -Mode live, or -TaskName <name>.'
+    }
+    $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $TaskName -ErrorAction SilentlyContinue
+    if (-not $task) {
+        $names = @(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue | ForEach-Object { "'$($_.TaskName)'" })
+        throw ("There is no task $taskPath$TaskName to remove. " +
+            $(if ($names) { "Tasks there: $($names -join ', ')." } else { 'There are no tws-login-win tasks.' }))
+    }
+    if ($PSCmdlet.ShouldProcess("$taskPath$TaskName", 'remove')) {
+        Unregister-ScheduledTask -TaskPath $taskPath -TaskName $TaskName -Confirm:$false
+        Write-Host "Removed $taskPath$TaskName. TWS, if running, keeps running; logs stay in $(Join-Path $env:LOCALAPPDATA 'tws-login-win')."
+        # Unregister-ScheduledTask leaves the folder; take it away once it holds nothing.
+        if (-not (Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue)) {
+            try {
+                $service = New-Object -ComObject Schedule.Service
+                $service.Connect()
+                $service.GetFolder('\').DeleteFolder($taskPath.Trim('\'), 0)
+            } catch {
+                Write-Warning "The empty Task Scheduler folder $taskPath could not be removed: $($_.Exception.Message)"
+            }
+        }
+    }
+    return
+}
 
 if (-not $PSBoundParameters.ContainsKey('At') -and -not $AtLogOn) {
     throw 'Give at least one trigger: -At <time> and/or -AtLogOn.'
@@ -385,5 +444,6 @@ if ($PSCmdlet.ShouldProcess("$taskPath$TaskName", "register for $user")) {
     Write-Host "  log:         $LogPath"
     Write-Host ''
     Write-Host "Try it now:    Start-ScheduledTask -TaskPath '$taskPath' -TaskName '$TaskName'"
-    Write-Host "Remove it:     Unregister-ScheduledTask -TaskPath '$taskPath' -TaskName '$TaskName'"
+    $removeArgs = if ($PSBoundParameters.ContainsKey('TaskName')) { "-TaskName '$TaskName'" } else { "-Mode $Mode" }
+    Write-Host "Remove it:     .\Install-TwsLoginTask.ps1 -Remove $removeArgs"
 }
